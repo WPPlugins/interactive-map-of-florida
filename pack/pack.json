@@ -1,0 +1,62 @@
+{
+	"id": "florida",
+	"name": "Florida Map",
+	"title": "Florida Map",
+	"description": "Interactive, clickable map of Florida: 67 counties. Colors, links and tooltips per county, with a visual editor, Gutenberg block and shortcode.",
+	"areaNoun": "county",
+	"areaNounPlural": "counties",
+	"minEngine": "1.2.6",
+	"product": "florida-map",
+	"prefix": "wpmp-florida-map",
+	"channels": [
+		"site",
+		"premium",
+		"wporg"
+	],
+	"slugs": {
+		"site": "interactive-florida-map",
+		"premium": "florida-map",
+		"wporg": "interactive-map-of-florida"
+	},
+	"names": {
+		"site": "Interactive Florida Map",
+		"premium": "Florida Map Premium",
+		"wporg": "Interactive Regional Map of Florida"
+	},
+	"demoUrl": "https://www.wpmapplugins.com/states/interactive-map-of-florida-wordpress-plugin.html",
+	"premiumUrl": "https://www.wpmapplugins.com/states/interactive-map-of-florida-wordpress-plugin.html",
+	"creditUrl": "https://www.wpmapplugins.com/states/interactive-map-of-florida-wordpress-plugin.html",
+	"tags": [
+		"map",
+		"florida map",
+		"interactive map",
+		"clickable map"
+	],
+	"defaults": {
+		"fill": "#E0F3FF",
+		"hover": "#8FBEE8",
+		"border": "#6B8B9E",
+		"label": "#335577",
+		"labelHover": "#113E6B",
+		"lakes": "#66CCFF",
+		"inactive": "#EEEEEE"
+	},
+	"changelog": [
+		{
+			"version": "3.1.4",
+			"all": [
+				"Shared engine 1.2.7 refresh; Charlotte County is a normal clickable county (its shape is no longer split out as a callout).",
+				"Optional maximum height for portrait maps, centered without changing the available page width."
+			],
+			"org": "Major rebuild. This is now a clickable map of Florida's 67 counties (not the old 8 regions). Previous map settings and the old [flr_map] shortcode will not carry over. After updating, open Florida Map in the admin, set up the counties you need, Publish, then use the block or [wpmp-florida-map] on your pages."
+		},
+		{
+			"version": "3.1.3",
+			"all": [
+				"Rebuilt on the shared WP Map Plugins engine: 67 Florida counties (not the old 8 regions), new visual editor, drafts, block, Elementor widget, CSV/JSON import-export, and mobile tap behavior. Old regional settings and [flr_map] are not imported.",
+				"Shared engine 1.2.6 refresh and final map artwork; generated leader lines disabled."
+			],
+			"org": false
+		}
+	]
+}
