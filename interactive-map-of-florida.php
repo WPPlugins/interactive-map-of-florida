@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name:       Florida Map - ORG
- * Plugin URI:        https://www.wpmapplugins.com/
+ * Plugin Name:       Florida Map
+ * Plugin URI:        https://www.wpmapplugins.com/states/interactive-map-of-florida-wordpress-plugin.html
  * Description:       Interactive, clickable map of Florida: 67 counties. Colors, links and tooltips per county, with a visual editor, Gutenberg block and shortcode.
- * Version:           3.1.4
+ * Version:           3.2.4
  * Requires at least: 6.3
  * Requires PHP:      7.4
  * Author:            WP Map Plugins

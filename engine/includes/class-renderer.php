@@ -81,7 +81,8 @@ class Renderer {
 				'classes' => array(),
 				'label'   => isset( $geo['label'] ) && '' === $geo['label'] ? '' : ( isset( $geo['label']['text'] ) && '' !== $geo['label']['text'] ? (string) $geo['label']['text'] : $id ),
 				'lc'      => ! empty( $set['labelColor'] ) ? $set['labelColor'] : '',
-				'lh'      => ! empty( $set['labelHover'] ) ? $set['labelHover'] : '',
+				'lh'          => ! empty( $set['labelHover'] ) ? $set['labelHover'] : '',
+				'hideCallout' => ! empty( $set['hideCallout'] ),
 			);
 
 			/**
@@ -241,7 +242,10 @@ class Renderer {
 				if ( $area['hidden'] || empty( $geo['callout'] ) ) {
 					continue;
 				}
-				$out .= self::area_element( $area, $geo['callout']['d'], 'wpmp-area wpmp-callout', $ctx, true );
+				// Premium: hide the callout tile but keep the label text (unless Label text is empty).
+				if ( empty( $area['hideCallout'] ) ) {
+					$out .= self::area_element( $area, $geo['callout']['d'], 'wpmp-area wpmp-callout', $ctx, true );
+				}
 				if ( '' !== $area['label'] ) {
 					$labels .= self::label( $area, $geo['callout']['label'], 'wpmp-label wpmp-label--callout' );
 				}

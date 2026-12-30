@@ -107,4 +107,4 @@ if ( ! function_exists( 'wpmp_engine_register' ) ) {
 }
 
 // Version and asset hash: written by tools/build.js from config/versions.json.
-wpmp_engine_register( '1.2.7', __FILE__, 'b30160fb' );
+wpmp_engine_register( '1.3.0', __FILE__, 'c34a819e' );

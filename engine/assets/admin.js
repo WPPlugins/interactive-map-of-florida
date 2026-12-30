@@ -28,10 +28,23 @@
 		search: '',
 		dirty: false, // Local changes not yet sent (manual mode) or pending.
 		saving: false,
-		mode: ( window.localStorage && window.localStorage.getItem( MODE_KEY ) ) || 'auto',
+		mode: ( window.localStorage && window.localStorage.getItem( MODE_KEY ) ) || 'manual',
 		seq: 0
 	};
 	E.S = S;
+
+	// Set by Restore default just before it reloads the page.
+	var RESTORED_KEY = 'wpmp-restored-' + S.state.id;
+	var restored = false;
+	try {
+		restored = window.sessionStorage.getItem( RESTORED_KEY ) === '1';
+		window.sessionStorage.removeItem( RESTORED_KEY );
+	} catch ( e ) {
+		restored = false;
+	}
+	if ( restored ) {
+		S.tab = 'settings';
+	}
 
 	var areaById = {};
 	D.areas.forEach( function ( a ) {
@@ -652,7 +665,7 @@
 				resolve( window.confirm( o.title + '\n\n' + o.body.join( '\n\n' ) ) );
 				return;
 			}
-			dlg.className = 'wpmp-dialog';
+			dlg.className = 'wpmp-dialog' + ( o.danger ? ' is-danger' : '' );
 			dlg.setAttribute( 'aria-labelledby', 'wpmp-dialog-title' );
 			var done = function ( v ) {
 				dlg.close();
@@ -666,10 +679,20 @@
 			o.body.forEach( function ( t ) {
 				dlg.appendChild( h( 'p', { text: t } ) );
 			} );
+			var pick = null;
+			if ( o.options && o.options.length ) {
+				pick = h( 'select', { 'aria-label': o.title } );
+				o.options.forEach( function ( opt ) {
+					var val = Array.isArray( opt ) ? opt[ 0 ] : String( opt );
+					var lab = Array.isArray( opt ) ? opt[ 1 ] : String( opt );
+					pick.appendChild( h( 'option', { value: val, text: lab } ) );
+				} );
+				dlg.appendChild( pick );
+			}
 			dlg.appendChild( h( 'p', { 'class': 'wpmp-dialog__actions' }, [
 				cancel,
 				h( 'button', { type: 'button', 'class': 'button ' + ( o.danger ? 'wpmp-danger' : 'button-primary' ), text: o.ok, onclick: function () {
-					done( true );
+					done( pick ? pick.value : true );
 				} } )
 			] ) );
 			dlg.addEventListener( 'cancel', function ( e ) {
@@ -696,13 +719,42 @@
 			if ( ! yes ) {
 				return false;
 			}
-			S.record = JSON.parse( JSON.stringify( D.defaultRecord ) );
-			S.sel = [];
-			S.pin = null;
-			changed();
-			renderAll();
-			notice( 'Default settings restored as a draft. Publish to make them live.', 'info' );
-			return true;
+			clearTimeout( saveTimer );
+			clearTimeout( previewTimer );
+			var wait = S.saving ? new Promise( function ( resolve ) {
+				var t = setInterval( function () {
+					if ( ! S.saving ) {
+						clearInterval( t );
+						resolve();
+					}
+				}, 50 );
+			} ) : Promise.resolve();
+			return wait.then( function () {
+				S.record = JSON.parse( JSON.stringify( D.defaultRecord ) );
+				S.sel = [];
+				S.pin = null;
+				S.dirty = true;
+				S.saving = true;
+				updateStatus();
+				return apiFetch( {
+					path: path( '/draft' ),
+					method: 'PUT',
+					data: { record: S.record, title: S.state.title, publish: false }
+				} ).then( function () {
+					S.dirty = false;
+					S.saving = false;
+					try {
+						window.sessionStorage.setItem( RESTORED_KEY, '1' );
+					} catch ( e ) { /* private mode: the reload still shows the restored map */ }
+					window.location.reload();
+					return true;
+				} ).catch( function ( err ) {
+					S.saving = false;
+					updateStatus();
+					notice( ( err && err.message ) || 'Could not save.', 'error' );
+					return false;
+				} );
+			} );
 		} );
 	}
 	E.restoreDefault = restoreDefault;
@@ -949,6 +1001,15 @@
 
 		var canvas = h( 'div', { 'class': 'wpmp-canvas' }, [ previewEl, h( 'p', { 'class': 'wpmp-hint', hidden: true, role: 'status' } ) ] );
 		var body = h( 'div', { 'class': 'wpmp-body' }, [ canvas, side ] );
+		if ( restored ) {
+			var restoredNotice = h( 'div', { 'class': 'notice notice-success is-dismissible wpmp-restored', role: 'status' }, [
+				h( 'p', {}, [ h( 'strong', { text: 'Default settings restored.' } ), ' They are saved as a draft: visitors still see the published map. Click Publish to make them live, or use Discard unpublished changes in the \u22EF menu to go back.' ] ),
+				h( 'button', { type: 'button', 'class': 'notice-dismiss', onclick: function () {
+					restoredNotice.parentNode.removeChild( restoredNotice );
+				} }, [ h( 'span', { 'class': 'screen-reader-text', text: 'Dismiss this notice.' } ) ] )
+			] );
+			root.appendChild( restoredNotice );
+		}
 		root.appendChild( header );
 		root.appendChild( body );
 		root.appendChild( els.toasts );
@@ -1239,13 +1300,26 @@
 		}
 		cleanupEditors();
 		f.innerHTML = '';
+		f.className = 'wpmp-area-form wpmp-edit' + ( S.sel.length ? ' has-form' : '' );
 		if ( ! S.sel.length ) {
-			f.appendChild( h( 'p', { 'class': 'wpmp-empty', text: 'Select a ' + D.areaNoun + ' in the list to edit its color, tooltip and link. Shift- or Ctrl-click to select several.' } ) );
+			f.appendChild( h( 'p', { 'class': 'wpmp-edit__empty', text: 'Select a ' + D.areaNoun + ' above to edit its color, tooltip and link. Shift- or Ctrl-click to select several.' } ) );
 			return;
 		}
 		var multi = S.sel.length > 1;
 		var title = multi ? S.sel.length + ' ' + D.areaNouns + ' selected' : areaById[ S.sel[ 0 ] ].name;
-		f.appendChild( h( 'h2', { 'class': 'wpmp-form-title', text: title } ) );
+		var editLabel = multi ? 'Editing ' + D.areaNouns : 'Editing ' + D.areaNoun;
+		f.appendChild( h( 'div', { 'class': 'wpmp-edit__head' }, [
+			h( 'span', { 'class': 'wpmp-edit__title' }, [
+				h( 'span', { 'class': 'wpmp-edit__label', text: editLabel } ),
+				h( 'strong', { text: title } )
+			] ),
+			h( 'button', { type: 'button', 'class': 'button-link wpmp-edit__close', text: 'Close', onclick: function () {
+				select( [] );
+			} } )
+		] ) );
+		var fields = h( 'div', { 'class': 'wpmp-edit__form' } );
+		f.appendChild( fields );
+		f = fields;
 		if ( multi ) {
 			f.appendChild( h( 'p', { 'class': 'wpmp-help', text: 'Changes apply to every selected ' + D.areaNoun + '. Empty fields with "Mixed" keep their own values.' } ) );
 		}
@@ -1426,7 +1500,7 @@
 		}
 		if ( D.credit === 'always_on' ) {
 			p.appendChild( checkField( 'Show "Interactive map by WP Map Plugins" credit link', true, function () {}, 'The credit link is part of this free version.', true ) );
-		} else {
+		} else if ( D.channel !== 'premium' ) {
 			p.appendChild( checkField( 'Show a small "Interactive map by WP Map Plugins" credit link', !! S.record.credit, function ( v ) {
 				setPath( 'credit', v );
 			}, 'Optional, off by default. Thank you if you turn it on.' ) );
@@ -1503,59 +1577,108 @@
 	}
 
 	function slug() {
-		return ( S.state.title || D.prefix ).toLowerCase().replace( /[^a-z0-9]+/g, '-' ).replace( /^-|-$/g, '' );
+		return ( S.state.title || D.prefix ).toLowerCase().replace( /[^a-z0-9]+/g, '-' ).replace( /^-|-$/g, '' ) || 'map';
+	}
+
+	function today() {
+		var d = new Date();
+		var m = String( d.getMonth() + 1 );
+		var day = String( d.getDate() );
+		return d.getFullYear() + '-' + ( m.length < 2 ? '0' + m : m ) + '-' + ( day.length < 2 ? '0' + day : day );
+	}
+
+	function importJsonText( text ) {
+		var data;
+		try {
+			data = JSON.parse( text );
+		} catch ( err ) {
+			return Promise.reject( new Error( 'That file is not valid JSON.' ) );
+		}
+		return apiFetch( { path: path( '/import' ), method: 'POST', data: { data: data, dry: true } } ).then( function ( info ) {
+			var maps = ( info && info.maps ) || [];
+			if ( ! maps.length ) {
+				throw new Error( 'The file does not contain any map.' );
+			}
+			var pick = maps.length > 1
+				? confirmDialog( {
+					title: 'Which map do you want to import?',
+					body: [ 'This file contains several maps. Pick the one to import into the current map.' ],
+					options: maps.map( function ( c, i ) {
+						return [ String( i ), ( c.title || ( 'Map ' + ( i + 1 ) ) ) + ' (' + c.areas + ' customized ' + ( c.areas === 1 ? D.areaNoun : D.areaNouns ) + ', ' + c.groups + ' regions, ' + c.pins + ' pins)' ];
+					} ),
+					ok: 'Next'
+				} )
+				: Promise.resolve( '0' );
+			return pick.then( function ( idx ) {
+				if ( idx === false || idx === null ) {
+					return null;
+				}
+				var i = idx === true ? 0 : parseInt( idx, 10 );
+				var c = maps[ i ] || maps[ 0 ];
+				if ( ! c ) {
+					throw new Error( 'The file does not contain any map.' );
+				}
+				return confirmDialog( {
+					danger: true,
+					title: 'Replace this map with the imported one?',
+					body: [
+						'The settings, ' + D.areaNouns + ', regions and pins of "' + ( S.state.title || D.name ) + '" will be replaced by the contents of the file (' + c.areas + ' customized ' + ( c.areas === 1 ? D.areaNoun : D.areaNouns ) + ', ' + c.groups + ' regions, ' + c.pins + ' pins). The result is placed in the draft of this map: the site keeps showing the published version until you click Publish. Unsaved changes in the editor are lost.'
+					],
+					ok: 'Import into draft'
+				} ).then( function ( yes ) {
+					if ( ! yes ) {
+						return null;
+					}
+					return apiFetch( { path: path( '/import' ), method: 'POST', data: { data: data, dry: false, index: idx } } );
+				} );
+			} );
+		} ).then( function ( state ) {
+			if ( ! state ) {
+				return;
+			}
+			E.applyState( state );
+			notice( 'Imported into the draft. Review the map, then click Publish to make it live.', 'success' );
+		} );
 	}
 
 	function panelIO( p ) {
-		p.appendChild( h( 'h2', { 'class': 'wpmp-section', text: 'JSON: all settings' } ) );
-		p.appendChild( h( 'p', { 'class': 'wpmp-help', text: 'A complete copy of this map (including unpublished changes): colors, ' + D.areaNouns + ' and every other setting. Use it as a backup or to move the map to another site.' } ) );
-		p.appendChild( h( 'div', { 'class': 'wpmp-io-row' }, [
-			h( 'button', { type: 'button', 'class': 'button', text: 'Export JSON', onclick: function () {
-				var go = S.dirty ? saveDraft() : Promise.resolve();
-				go.then( function () {
-					return apiFetch( { path: path( '/export' ) } );
-				} ).then( function ( data ) {
-					download( slug() + '.json', JSON.stringify( data, null, 2 ), 'application/json' );
-				} );
-			} } )
-		] ) );
-		var jf = h( 'input', { type: 'file', accept: '.json,application/json', 'aria-label': 'JSON export file' } );
-		p.appendChild( h( 'div', { 'class': 'wpmp-io-row' }, [ jf,
-			h( 'button', { type: 'button', 'class': 'button', text: 'Import JSON', onclick: function () {
-				readFile( jf ).then( function ( text ) {
-					var data;
-					try {
-						data = JSON.parse( text );
-					} catch ( err ) {
-						throw new Error( 'That file is not valid JSON.' );
-					}
-					return apiFetch( { path: path( '/import' ), method: 'POST', data: { data: data } } );
-				} ).then( function ( state ) {
-					E.applyState( state );
-					notice( 'Imported as a draft. Check the map, then Publish.', 'success' );
-				} ).catch( function ( err ) {
-					notice( err.message || 'Import failed.', 'error' );
-				} );
-			} } )
-		] ) );
-		p.appendChild( h( 'p', { 'class': 'wpmp-help', text: 'The import replaces this map\u2019s settings as a draft; nothing changes for visitors until you publish.' } ) );
+		p.appendChild( h( 'h2', { 'class': 'wpmp-section', text: 'Export / Import (JSON)' } ) );
+		p.appendChild( h( 'p', { 'class': 'wpmp-help', text: 'Export saves this map to a .json file (backup, or a copy for another site). Import reads such a file into the draft of this map; nothing goes live until you click Publish.' } ) );
+		var fileInput = h( 'input', { type: 'file', accept: '.json,application/json', 'class': 'wpmp-file', hidden: true, 'aria-label': 'Choose a JSON file to import' } );
+		var exportBtn = h( 'button', { type: 'button', 'class': 'button', text: 'Export this map', onclick: function () {
+			var go = S.dirty ? saveDraft() : Promise.resolve();
+			go.then( function () {
+				return apiFetch( { path: path( '/export' ) } );
+			} ).then( function ( data ) {
+				download( slug() + '-' + today() + '.json', JSON.stringify( data, null, 2 ), 'application/json' );
+			} ).catch( function ( err ) {
+				notice( err.message || 'Export failed.', 'error' );
+			} );
+		} } );
+		var importBtn = h( 'button', { type: 'button', 'class': 'button', text: 'Import from file\u2026', onclick: function () {
+			fileInput.value = '';
+			fileInput.click();
+		} } );
+		fileInput.addEventListener( 'change', function () {
+			readFile( fileInput ).then( function ( text ) {
+				return importJsonText( text );
+			} ).catch( function ( err ) {
+				notice( err.message || 'Import failed.', 'error' );
+			} );
+		} );
+		p.appendChild( h( 'div', { 'class': 'wpmp-transfer' }, [ exportBtn, importBtn, fileInput ] ) );
 
 		var noun = D.areaNouns;
-		p.appendChild( h( 'h2', { 'class': 'wpmp-section', text: 'CSV: ' + noun } ) );
-		p.appendChild( h( 'p', { 'class': 'wpmp-help', text: 'A spreadsheet with one row per ' + D.areaNoun + ' and its current settings (opens in Excel, Numbers or Google Sheets). Edit it, then import it here: rows are matched by ID or name and empty cells keep the current value.' } ) );
-		p.appendChild( h( 'div', { 'class': 'wpmp-io-row' }, [
-			h( 'button', { type: 'button', 'class': 'button', text: 'Export CSV', onclick: function () {
-				download( slug() + '-' + noun + '.csv', areasCsv(), 'text/csv;charset=utf-8' );
-			} } )
-		] ) );
-		var cf = h( 'input', { type: 'file', accept: '.csv,.txt,text/csv', 'aria-label': 'CSV file of ' + noun } );
-		p.appendChild( h( 'div', { 'class': 'wpmp-io-row' }, [ cf,
-			h( 'button', { type: 'button', 'class': 'button', text: 'Import CSV', onclick: function () {
-				importCsv( 'areas', cf );
-			} } )
-		] ) );
-		csvMessage( p, 'areas' );
-		p.appendChild( h( 'p', { 'class': 'wpmp-help', text: 'Columns: ' + areaCsvColumns().join( ', ' ) + '. Header names are not case-sensitive. ' + ( D.features.tooltip_rich ? 'Tooltips may use bold, italic, underline, color, lists and images (HTML); ' : 'Tooltips are one line of plain text (up to 30 characters); ' ) + 'an empty tooltip means the default (the name in capitals) and \u201cnone\u201d means no tooltip.' } ) );
+		csvSection( p, {
+			kind: 'areas',
+			heading: 'Export / Import (CSV)',
+			help: 'Export all ' + noun + ' to a .csv spreadsheet (edit in Excel or Google Sheets), or import a .csv file into the draft of this map; nothing goes live until you click Publish. Rows are matched by ID or name; empty cells keep the current value.',
+			confirm: 'Rows are matched by ID or name, and empty cells keep the current value. The result is placed in the draft of this map: the site keeps showing the published version until you click Publish.',
+			filename: slug() + '-' + noun + '.csv',
+			data: areasCsv,
+			fileLabel: 'Choose a CSV file of ' + noun + ' to import',
+			columnsHelp: 'Columns: ' + areaCsvColumns().join( ', ' ) + '. Header names are not case-sensitive. ' + ( D.features && D.features.tooltip_rich ? 'Tooltips may use bold, italic, underline, color, lists and images (HTML); ' : 'Tooltips are one line of plain text (up to 30 characters); ' ) + 'an empty tooltip means the default (the name in capitals) and \u201cnone\u201d means no tooltip.'
+		} );
 	}
 
 	/* ---------- CSV (areas here; premium adds pins) ---------- */
@@ -1673,6 +1796,54 @@
 		] ) );
 	}
 
+	/**
+	 * Shared Export / Import (CSV) block (areas on this tab; premium pins too).
+	 * Same layout as Export / Import (JSON): heading, short help, two buttons,
+	 * a hidden file input, then status and optional column notes.
+	 *
+	 * @param {Element} p    Panel.
+	 * @param {Object}  opts { kind, heading, help, confirm, filename, data, fileLabel, columnsHelp, disabled, extra }.
+	 */
+	function csvSection( p, opts ) {
+		p.appendChild( h( 'h2', { 'class': 'wpmp-section', text: opts.heading } ) );
+		p.appendChild( h( 'p', { 'class': 'wpmp-help', text: opts.help } ) );
+		var fileInput = h( 'input', { type: 'file', accept: '.csv,.txt,text/csv', 'class': 'wpmp-file', hidden: true, 'aria-label': opts.fileLabel } );
+		var exportBtn = h( 'button', { type: 'button', 'class': 'button', text: 'Export CSV', disabled: opts.disabled ? true : null, onclick: function () {
+			download( opts.filename, opts.data(), 'text/csv;charset=utf-8' );
+		} } );
+		var importBtn = h( 'button', { type: 'button', 'class': 'button', text: 'Import CSV\u2026', onclick: function () {
+			fileInput.value = '';
+			fileInput.click();
+		} } );
+		fileInput.addEventListener( 'change', function () {
+			if ( ! ( fileInput.files && fileInput.files[ 0 ] ) ) {
+				return;
+			}
+			confirmDialog( {
+				danger: true,
+				title: 'Import this spreadsheet into the draft?',
+				body: [ opts.confirm ],
+				ok: 'Import into draft'
+			} ).then( function ( yes ) {
+				if ( ! yes ) {
+					fileInput.value = '';
+					return null;
+				}
+				return importCsv( opts.kind, fileInput );
+			} );
+		} );
+		var row = [ exportBtn, importBtn ];
+		if ( opts.extra ) {
+			row.push( opts.extra );
+		}
+		row.push( fileInput );
+		p.appendChild( h( 'div', { 'class': 'wpmp-transfer' }, row ) );
+		csvMessage( p, opts.kind );
+		if ( opts.columnsHelp ) {
+			p.appendChild( h( 'p', { 'class': 'wpmp-help', text: opts.columnsHelp } ) );
+		}
+	}
+
 	function importCsv( kind, input ) {
 		delete S.csvMsg[ kind ];
 		var go = S.dirty ? saveDraft() : Promise.resolve();
@@ -1701,6 +1872,7 @@
 	E.csvText = csvText;
 	E.csvTip = csvTip;
 	E.csvMessage = csvMessage;
+	E.csvSection = csvSection;
 	E.importCsv = importCsv;
 	E.decodeCsv = decodeCsv;
 	E.slug = slug;

@@ -432,17 +432,88 @@ class Rest {
 		$post = get_post( $id );
 		return rest_ensure_response(
 			array(
-				'wpmpExport' => 1,
-				'product'    => $product->id,
-				'engine'     => WPMP_ENGINE_VERSION,
-				'title'      => $post ? $post->post_title : '',
-				'record'     => Store::working( $id ),
+				'plugin'   => 'wp-map-plugins',
+				'format'   => 1,
+				'version'  => $product->version,
+				'exported' => gmdate( 'c' ),
+				'maps'     => array(
+					array(
+						'title'     => $post ? $post->post_title : '',
+						'shortcode' => '[' . $product->shortcode_tag( Store::number( $id ) ) . ']',
+						'product'   => $product->pack()->id(),
+						'config'    => Store::working( $id ),
+					),
+				),
 			)
 		);
 	}
 
 	/**
+	 * Decode a map export file (new envelope or the older wpmpExport format).
+	 *
+	 * @param mixed $data Decoded JSON.
+	 * @return array|\WP_Error List of maps with title, shortcode, product, config.
+	 */
+	private static function parse_export( $data ) {
+		if ( ! is_array( $data ) ) {
+			return new \WP_Error( 'wpmp_bad_import', __( 'This is not a map export file.', 'interactive-map-of-florida' ), array( 'status' => 400 ) );
+		}
+		$maps = array();
+		if ( ! empty( $data['wpmpExport'] ) && isset( $data['record'] ) && is_array( $data['record'] ) ) {
+			$maps[] = array(
+				'title'     => isset( $data['title'] ) ? (string) $data['title'] : '',
+				'shortcode' => '',
+				'product'   => isset( $data['product'] ) ? (string) $data['product'] : ( isset( $data['record']['pack'] ) ? (string) $data['record']['pack'] : '' ),
+				'config'    => $data['record'],
+			);
+		} elseif ( isset( $data['maps'] ) && is_array( $data['maps'] ) ) {
+			if ( isset( $data['plugin'] ) && 'wp-map-plugins' !== $data['plugin'] ) {
+				return new \WP_Error( 'wpmp_bad_import', __( 'This is not a map export file.', 'interactive-map-of-florida' ), array( 'status' => 400 ) );
+			}
+			foreach ( $data['maps'] as $item ) {
+				if ( ! is_array( $item ) || ! isset( $item['config'] ) || ! is_array( $item['config'] ) ) {
+					continue;
+				}
+				$config   = $item['config'];
+				$maps[]   = array(
+					'title'     => isset( $item['title'] ) ? (string) $item['title'] : '',
+					'shortcode' => isset( $item['shortcode'] ) ? (string) $item['shortcode'] : '',
+					'product'   => isset( $item['product'] ) ? (string) $item['product'] : ( isset( $config['pack'] ) ? (string) $config['pack'] : '' ),
+					'config'    => $config,
+				);
+			}
+		} else {
+			return new \WP_Error( 'wpmp_bad_import', __( 'This is not a map export file.', 'interactive-map-of-florida' ), array( 'status' => 400 ) );
+		}
+		if ( ! $maps ) {
+			return new \WP_Error( 'wpmp_bad_import', __( 'The file does not contain any map.', 'interactive-map-of-florida' ), array( 'status' => 400 ) );
+		}
+		return $maps;
+	}
+
+	/**
+	 * Summary of one map in an export, for the import confirmation.
+	 *
+	 * @param array $map Parsed map.
+	 * @return array
+	 */
+	private static function export_summary( array $map ) {
+		$config = $map['config'];
+		$areas  = isset( $config['areas'] ) && is_array( $config['areas'] ) ? $config['areas'] : array();
+		$pins   = isset( $config['pins'] ) && is_array( $config['pins'] ) ? $config['pins'] : array();
+		$groups = isset( $config['groups'] ) && is_array( $config['groups'] ) ? $config['groups'] : array();
+		return array(
+			'title'   => $map['title'],
+			'product' => $map['product'],
+			'areas'   => count( $areas ),
+			'pins'    => count( $pins ),
+			'groups'  => count( $groups ),
+		);
+	}
+
+	/**
 	 * POST /maps/{id}/import: JSON export file -> draft.
+	 * Pass dry=true to validate and return a summary without saving.
 	 *
 	 * @param \WP_REST_Request $req Request.
 	 * @return \WP_REST_Response|\WP_Error
@@ -458,11 +529,27 @@ class Rest {
 		if ( is_string( $data ) ) {
 			$data = json_decode( $data, true );
 		}
-		if ( ! is_array( $data ) || empty( $data['wpmpExport'] ) || ! isset( $data['record'] ) ) {
-			return new \WP_Error( 'wpmp_bad_import', __( 'This is not a map export file.', 'interactive-map-of-florida' ), array( 'status' => 400 ) );
+		$maps = self::parse_export( $data );
+		if ( is_wp_error( $maps ) ) {
+			return $maps;
 		}
-		$record = $data['record'];
-		if ( isset( $record['pack'] ) && $record['pack'] !== $product->pack()->id() ) {
+
+		$dry = ! empty( $body['dry'] ) && ( true === $body['dry'] || '1' === (string) $body['dry'] || 'true' === (string) $body['dry'] );
+		if ( $dry ) {
+			$summaries = array();
+			foreach ( $maps as $map ) {
+				$summaries[] = self::export_summary( $map );
+			}
+			return rest_ensure_response( array( 'maps' => $summaries ) );
+		}
+
+		$idx = isset( $body['index'] ) ? absint( $body['index'] ) : 0;
+		if ( ! isset( $maps[ $idx ] ) ) {
+			return new \WP_Error( 'wpmp_bad_import', __( 'That map is not in the file.', 'interactive-map-of-florida' ), array( 'status' => 400 ) );
+		}
+		$record = $maps[ $idx ]['config'];
+		$pack   = $maps[ $idx ]['product'] ? $maps[ $idx ]['product'] : ( isset( $record['pack'] ) ? $record['pack'] : '' );
+		if ( $pack && $pack !== $product->pack()->id() && $pack !== $product->id ) {
 			return new \WP_Error( 'wpmp_bad_import', __( 'This export is for a different map.', 'interactive-map-of-florida' ), array( 'status' => 400 ) );
 		}
 		Store::save_draft( $id, Schema::sanitize( $record, $product, Store::working( $id ) ) );

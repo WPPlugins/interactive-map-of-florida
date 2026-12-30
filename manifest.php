@@ -10,10 +10,10 @@ defined( 'ABSPATH' ) || exit;
 return array(
 	'product'     => 'florida-map',
 	'prefix'      => 'wpmp-florida-map',
-	'version'     => '3.1.4',
-	'engine'      => '1.2.7',
+	'version'     => '3.2.4',
+	'engine'      => '1.3.0',
 	'slug'        => 'interactive-map-of-florida',
-	'name'        => 'Florida Map - ORG',
+	'name'        => 'Florida Map',
 	'channel'     => 'wporg',
 	'tier'        => 'free',
 	'credit'      => 'off_by_default',

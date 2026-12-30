@@ -361,11 +361,15 @@
 			e.preventDefault();
 			var pathEl = this.svg.querySelector( 'a.wpmp-link [data-area="' + t.id + '"]' );
 			var a = pathEl ? closest( pathEl, 'a.wpmp-link', this.stage ) : null;
-			if ( a && a.href ) {
-				if ( a.target === '_blank' ) {
-					window.open( a.href, '_blank', 'noopener' );
-				} else {
-					window.location.href = a.href;
+			if ( a ) {
+				var href = a.getAttribute( 'href' ) || ( a.href && a.href.baseVal ) || '';
+				var target = a.getAttribute( 'target' ) || ( a.target && a.target.baseVal ) || '';
+				if ( href ) {
+					if ( target === '_blank' ) {
+						window.open( href, '_blank', 'noopener' );
+					} else {
+						window.location.href = href;
+					}
 				}
 			}
 		}

@@ -15,6 +15,21 @@ defined( 'ABSPATH' ) || exit;
 class Product {
 
 	/**
+	 * utm_campaign values for WordPress.org upgrade/premium links, keyed by pack id.
+	 *
+	 * @var array<string, string>
+	 */
+	const WPORG_UTM_CAMPAIGNS = array(
+		'us-states'       => 'us',
+		'world-countries' => 'world',
+		'europe'          => 'europe',
+		'uk'              => 'uk',
+		'africa'          => 'africa',
+		'florida'         => 'florida',
+		'new-york'        => 'new-york',
+	);
+
+	/**
 	 * Product id, e.g. "us-map". Shared by the free and premium copies.
 	 *
 	 * @var string
@@ -222,5 +237,56 @@ class Product {
 	 */
 	public function url() {
 		return plugin_dir_url( $this->file );
+	}
+
+	/**
+	 * Campaign slug used on wporg upgrade/premium links.
+	 *
+	 * @return string
+	 */
+	public function wporg_utm_campaign() {
+		$from_pack = $this->meta( 'utmCampaign', '' );
+		if ( '' !== $from_pack ) {
+			return (string) $from_pack;
+		}
+		$pack_id = $this->pack()->id();
+		if ( isset( self::WPORG_UTM_CAMPAIGNS[ $pack_id ] ) ) {
+			return self::WPORG_UTM_CAMPAIGNS[ $pack_id ];
+		}
+		return $pack_id;
+	}
+
+	/**
+	 * Append GA4 UTM parameters to a product/upgrade URL on the wporg channel only.
+	 * Existing query parameters are kept; a hash stays at the end. Other channels
+	 * and empty or non-wpmapplugins.com URLs are returned unchanged. Plugin URI
+	 * and Author URI must not use this helper.
+	 *
+	 * @param string $url URL.
+	 * @return string
+	 */
+	public function track_url( $url ) {
+		if ( 'wporg' !== $this->channel() || ! is_string( $url ) || '' === $url ) {
+			return $url;
+		}
+		$parts = wp_parse_url( $url );
+		if ( empty( $parts['host'] ) ) {
+			return $url;
+		}
+		$host = strtolower( $parts['host'] );
+		if ( 'www.wpmapplugins.com' !== $host && 'wpmapplugins.com' !== $host ) {
+			return $url;
+		}
+		$fragment = isset( $parts['fragment'] ) ? $parts['fragment'] : '';
+		$base     = $fragment ? substr( $url, 0, -strlen( $fragment ) - 1 ) : $url;
+		$tracked  = add_query_arg(
+			array(
+				'utm_source'   => 'wordpress.org',
+				'utm_medium'   => 'plugin',
+				'utm_campaign' => $this->wporg_utm_campaign(),
+			),
+			$base
+		);
+		return $fragment ? $tracked . '#' . $fragment : $tracked;
 	}
 }

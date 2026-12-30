@@ -37,7 +37,6 @@
 /* One column, or too short to keep the preview in view: it scrolls with the page. */
 @media (max-width: 1100px) { .wpmp-body { grid-template-columns: minmax(0, 1fr); } .wpmp-canvas { position: static; } }
 @media (max-height: 700px) { .wpmp-canvas { position: static; } }
-@media (max-width: 1100px), (max-height: 700px) { .wpmp-panel { max-height: none; } }
 .wpmp-hint[hidden] { display: none; }
 .wpmp-hint { margin: 8px 0 0; color: #646970; font-size: 12px; }
 .wpmp-ed-preview .wpmp-map { margin-bottom: 0; }
@@ -65,21 +64,35 @@
 .wpmp-tab--premium:hover::before { background: var(--bgh); }
 .wpmp-tab--premium.is-active { border-bottom-color: var(--line); }
 .wpmp-tab:focus-visible { outline: 2px solid #2271b1; outline-offset: -2px; }
-.wpmp-panel { padding: 12px 16px 16px; max-height: calc(100vh - 200px); overflow-x: hidden; overflow-y: auto; }
+.wpmp-panel { padding: 12px 16px 16px; overflow-x: hidden; }
 .wpmp-search { width: 100%; }
 .wpmp-list-tools { display: flex; gap: 12px; margin: 6px 0; font-size: 12px; }
-.wpmp-list { margin: 0 0 12px; max-height: 220px; overflow: auto; border: 1px solid #dcdcde; border-radius: 3px; }
-.wpmp-list li { margin: 0; }
+/* Item list: exactly 6 rows tall, then it scrolls. The selected item's settings open in a section below. */
+.wpmp-list { --wpmp-row: 36px; position: relative; margin: 0 0 12px; padding: 0; list-style: none; max-height: calc(var(--wpmp-row) * 6 + 7px + 2px); overflow-x: hidden; overflow-y: auto; border: 1px solid #dcdcde; border-radius: 3px; background: #fff; }
+.wpmp-list li { margin: 0; border-bottom: 1px solid #f0f0f1; }
+.wpmp-list li:last-child { border-bottom: 0; }
 .wpmp-item {
-	display: flex; gap: 8px; align-items: center; width: 100%; padding: 5px 8px; border: 0; border-bottom: 1px solid #f0f0f1; background: #fff; text-align: left; cursor: pointer;
+	display: flex; gap: 8px; align-items: center; width: 100%; height: var(--wpmp-row); box-sizing: border-box; padding: 0 8px; border: 0; background: #fff; text-align: left; cursor: pointer;
 }
 .wpmp-item:hover { background: #f6f7f7; }
-.wpmp-item.is-selected { background: #e7f1fa; box-shadow: inset 3px 0 0 #2271b1; }
+.wpmp-item:focus-visible { outline: 2px solid #2271b1; outline-offset: -2px; }
+.wpmp-item.is-selected { background: #e7f1fa; box-shadow: inset 3px 0 0 #2271b1; font-weight: 600; }
 .wpmp-swatch { flex: none; width: 14px; height: 14px; border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 3px; }
-.wpmp-item__name { flex: 1; }
+.wpmp-item__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wpmp-badges { display: flex; gap: 3px; }
 .wpmp-badge { padding: 0 5px; border-radius: 8px; background: #f0f0f1; color: #50575e; font-size: 10px; line-height: 16px; }
 .wpmp-form-title { margin: 8px 0 10px; font-size: 15px; }
+.wpmp-area-form { max-height: none; }
+.wpmp-edit { margin: 0 0 12px; border: 1px solid #2271b1; border-radius: 3px; background: #fbfbfc; }
+.wpmp-edit:not(.has-form) { border: 1px dashed #c3c4c7; background: #fff; }
+.wpmp-edit__empty { margin: 0; padding: 14px; color: #646970; text-align: center; }
+.wpmp-edit__head { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 12px; background: #e7f1fa; border-bottom: 1px solid #c5d9ed; }
+.wpmp-edit__title { margin: 0; font-size: 13px; font-weight: 400; }
+.wpmp-edit__label { margin-right: 6px; color: #50575e; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.wpmp-edit__form { padding: 12px 12px 4px 14px; }
+.wpmp-restored { margin: 0 0 12px; }
+.wpmp-transfer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.wpmp-dialog select { width: 100%; margin: 8px 0; }
 .wpmp-section { margin: 18px 0 8px; padding-top: 12px; border-top: 1px solid #f0f0f1; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: #50575e; }
 .wpmp-panel > .wpmp-section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .wpmp-row { margin: 0 0 12px; }
@@ -133,7 +146,8 @@
 .wpmp-rich-wrap .quicktags-toolbar input.button.active { background: #dcdcde; color: #1d2327; }
 .wpmp-dialog { max-width: 480px; padding: 20px 24px; border: 0; border-radius: 6px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3); }
 .wpmp-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
-.wpmp-dialog h2 { margin: 0 0 10px; font-size: 18px; color: #b32d2e; }
+.wpmp-dialog h2 { margin: 0 0 10px; font-size: 18px; color: #1d2327; }
+.wpmp-dialog.is-danger h2 { color: #b32d2e; }
 .wpmp-dialog__actions { display: flex; gap: 8px; justify-content: flex-end; margin-bottom: 0; }
 
 /* Region members: one chip per area with a remove button. */
